@@ -1,0 +1,178 @@
+{
+  "name": "EstateFlow — Appointment Automation",
+  "nodes": [
+    {
+      "id": "395dd79b-aed9-5960-b172-439c2a8d86bc",
+      "name": "Webhook: viewing.requested",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "estateflow-appointment",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "20bdc66c-4ce9-52a0-9fc3-fe5b0bc2c722"
+    },
+    {
+      "id": "034548b4-25fd-581a-b665-691dcd683ad1",
+      "name": "Verify EstateFlow signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Reject requests that are not signed by the EstateFlow API (HMAC-SHA256, shared secret).\nconst crypto = require('crypto');\nconst secret = $env.N8N_SHARED_SECRET;\nif (!secret) throw new Error('N8N_SHARED_SECRET is not set in the n8n environment');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst given = String(headers['x-estateflow-signature'] || '').replace(/^sha256=/, '');\n// Prefer the raw request bytes (Webhook option \"Raw Body\"); fall back to compact JSON, which the API sends.\nconst raw = item.binary && item.binary.data ? Buffer.from(item.binary.data.data, 'base64') : Buffer.from(JSON.stringify(item.json.body));\nconst expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nif (!given || given.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {\n  throw new Error('Invalid X-EstateFlow-Signature');\n}\nconst p = item.binary && item.binary.data ? JSON.parse(raw.toString('utf8')) : item.json.body;\nreturn [{ json: { p, stopped: false, records: [] } }];\n"
+      }
+    },
+    {
+      "id": "0ca265af-5cee-5219-8ae5-d3311750e0a5",
+      "name": "Check available slots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Check available slots -> runs action \"check_slots\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'slots' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/check_slots', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'slots', name: 'Check available slots', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "dd62ed52-f03e-54a6-9e6e-4a92c23d42ba",
+      "name": "Create / confirm booking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Create / confirm booking -> runs action \"confirm_booking\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'book' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/confirm_booking', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'book', name: 'Create / confirm booking', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "a1b2cfb2-9af8-521a-a199-74624d7cca90",
+      "name": "Send confirmation to customer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Send confirmation to customer -> runs action \"send_appointment_confirmation\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'confirm' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/send_appointment_confirmation', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'confirm', name: 'Send confirmation to customer', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "47c980ea-d6ca-5fab-8295-5e2bf4c5974e",
+      "name": "Notify assigned agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Notify assigned agent -> runs action \"notify_agent_appointment\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'notify' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/notify_agent_appointment', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'notify', name: 'Notify assigned agent', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "9cce3b02-650c-5b3a-932e-d5ec12fcd479",
+      "name": "Report completion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Report the run outcome back to EstateFlow (signed), which records it in the execution log.\nconst crypto = require('crypto');\nconst state = $input.first().json;\nconst failed = state.records.find((r) => r.status === 'failed');\nconst body = JSON.stringify({\n  status: failed ? 'failed' : 'succeeded',\n  error: failed ? `Step '${failed.name}' failed: ${failed.detail || ''}` : null,\n  output: { n8n_steps_run: state.records.length, halted: state.records.some((r) => r.status === 'halted') },\n});\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nconst res = await this.helpers.httpRequest({\n  method: 'POST', url: state.p.callback_url, body, json: false,\n  headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n});\nreturn [{ json: typeof res === 'string' ? JSON.parse(res) : res }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: viewing.requested": {
+      "main": [
+        [
+          {
+            "node": "Verify EstateFlow signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify EstateFlow signature": {
+      "main": [
+        [
+          {
+            "node": "Check available slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check available slots": {
+      "main": [
+        [
+          {
+            "node": "Create / confirm booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create / confirm booking": {
+      "main": [
+        [
+          {
+            "node": "Send confirmation to customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send confirmation to customer": {
+      "main": [
+        [
+          {
+            "node": "Notify assigned agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify assigned agent": {
+      "main": [
+        [
+          {
+            "node": "Report completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "estateflow_key": "appointment",
+    "trigger_event": "viewing.requested"
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "name": "EstateFlow — Marketing Content Automation",
+  "nodes": [
+    {
+      "id": "aad3d988-3ae8-5870-a6f5-e720b2d87bdf",
+      "name": "Webhook: property.created",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "estateflow-marketing-content",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "49705b7b-d72f-5f7d-9380-b378b52b9dce"
+    },
+    {
+      "id": "034548b4-25fd-581a-b665-691dcd683ad1",
+      "name": "Verify EstateFlow signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Reject requests that are not signed by the EstateFlow API (HMAC-SHA256, shared secret).\nconst crypto = require('crypto');\nconst secret = $env.N8N_SHARED_SECRET;\nif (!secret) throw new Error('N8N_SHARED_SECRET is not set in the n8n environment');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst given = String(headers['x-estateflow-signature'] || '').replace(/^sha256=/, '');\n// Prefer the raw request bytes (Webhook option \"Raw Body\"); fall back to compact JSON, which the API sends.\nconst raw = item.binary && item.binary.data ? Buffer.from(item.binary.data.data, 'base64') : Buffer.from(JSON.stringify(item.json.body));\nconst expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nif (!given || given.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {\n  throw new Error('Invalid X-EstateFlow-Signature');\n}\nconst p = item.binary && item.binary.data ? JSON.parse(raw.toString('utf8')) : item.json.body;\nreturn [{ json: { p, stopped: false, records: [] } }];\n"
+      }
+    },
+    {
+      "id": "21c5aa66-d025-5087-9ee0-3baa3878448d",
+      "name": "Generate property description",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Generate property description -> runs action \"gen_description\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'desc' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/gen_description', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'desc', name: 'Generate property description', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "73cbed06-d855-5ddb-a3e5-4a2dee1646c1",
+      "name": "Generate social media captions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Generate social media captions -> runs action \"gen_social\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'social' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/gen_social', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'social', name: 'Generate social media captions', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "52935da8-972d-566b-a1b0-7e097bb93f30",
+      "name": "Generate video script",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Generate video script -> runs action \"gen_video\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'video' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/gen_video', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'video', name: 'Generate video script', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "c1d50c05-2539-509a-8ecb-1fd84d0285a3",
+      "name": "Create drafts for review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Create drafts for review -> runs action \"queue_review\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'review' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/queue_review', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'review', name: 'Create drafts for review', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "9cce3b02-650c-5b3a-932e-d5ec12fcd479",
+      "name": "Report completion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Report the run outcome back to EstateFlow (signed), which records it in the execution log.\nconst crypto = require('crypto');\nconst state = $input.first().json;\nconst failed = state.records.find((r) => r.status === 'failed');\nconst body = JSON.stringify({\n  status: failed ? 'failed' : 'succeeded',\n  error: failed ? `Step '${failed.name}' failed: ${failed.detail || ''}` : null,\n  output: { n8n_steps_run: state.records.length, halted: state.records.some((r) => r.status === 'halted') },\n});\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nconst res = await this.helpers.httpRequest({\n  method: 'POST', url: state.p.callback_url, body, json: false,\n  headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n});\nreturn [{ json: typeof res === 'string' ? JSON.parse(res) : res }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: property.created": {
+      "main": [
+        [
+          {
+            "node": "Verify EstateFlow signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify EstateFlow signature": {
+      "main": [
+        [
+          {
+            "node": "Generate property description",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate property description": {
+      "main": [
+        [
+          {
+            "node": "Generate social media captions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate social media captions": {
+      "main": [
+        [
+          {
+            "node": "Generate video script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate video script": {
+      "main": [
+        [
+          {
+            "node": "Create drafts for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create drafts for review": {
+      "main": [
+        [
+          {
+            "node": "Report completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "estateflow_key": "marketing_content",
+    "trigger_event": "property.created"
+  }
+}

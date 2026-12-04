@@ -1,0 +1,154 @@
+{
+  "name": "EstateFlow — Daily Sales Report",
+  "nodes": [
+    {
+      "id": "91701cab-4288-597b-b536-2b2170c35880",
+      "name": "Webhook: schedule.daily",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "estateflow-daily-report",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "7341b860-24dc-54e2-9fed-6456d14572d2"
+    },
+    {
+      "id": "034548b4-25fd-581a-b665-691dcd683ad1",
+      "name": "Verify EstateFlow signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Reject requests that are not signed by the EstateFlow API (HMAC-SHA256, shared secret).\nconst crypto = require('crypto');\nconst secret = $env.N8N_SHARED_SECRET;\nif (!secret) throw new Error('N8N_SHARED_SECRET is not set in the n8n environment');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst given = String(headers['x-estateflow-signature'] || '').replace(/^sha256=/, '');\n// Prefer the raw request bytes (Webhook option \"Raw Body\"); fall back to compact JSON, which the API sends.\nconst raw = item.binary && item.binary.data ? Buffer.from(item.binary.data.data, 'base64') : Buffer.from(JSON.stringify(item.json.body));\nconst expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nif (!given || given.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {\n  throw new Error('Invalid X-EstateFlow-Signature');\n}\nconst p = item.binary && item.binary.data ? JSON.parse(raw.toString('utf8')) : item.json.body;\nreturn [{ json: { p, stopped: false, records: [] } }];\n"
+      }
+    },
+    {
+      "id": "f659acad-e54b-5ceb-8e2a-6a4910ac7aa0",
+      "name": "Collect CRM statistics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Collect CRM statistics -> runs action \"collect_stats\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'collect' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/collect_stats', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'collect', name: 'Collect CRM statistics', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "8cfd8940-f8a3-5580-8d56-b562741389cd",
+      "name": "Generate summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Generate summary -> runs action \"summarize_report\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'summary' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/summarize_report', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'summary', name: 'Generate summary', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "23370c7b-647e-5dc0-8773-eb961544c2b8",
+      "name": "Prepare & distribute report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Step: Prepare & distribute report -> runs action \"distribute_report\" in the EstateFlow API (CRM writes, AI, messaging happen there).\nconst crypto = require('crypto');\nconst state = $input.first().json;\nif (state.stopped) return [{ json: state }];\nconst body = JSON.stringify({ execution_id: state.p.execution_id, step_id: 'prepare' });\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nlet rec;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST', url: state.p.actions_url + '/distribute_report', body, json: false,\n    headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n  });\n  rec = typeof res === 'string' ? JSON.parse(res) : res;\n} catch (e) {\n  rec = { id: 'prepare', name: 'Prepare & distribute report', status: 'failed', detail: 'n8n could not call the API: ' + e.message };\n}\nconst stopped = rec.status === 'failed' || rec.status === 'halted';\nreturn [{ json: { ...state, stopped, records: [...state.records, rec] } }];\n"
+      }
+    },
+    {
+      "id": "9cce3b02-650c-5b3a-932e-d5ec12fcd479",
+      "name": "Report completion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Report the run outcome back to EstateFlow (signed), which records it in the execution log.\nconst crypto = require('crypto');\nconst state = $input.first().json;\nconst failed = state.records.find((r) => r.status === 'failed');\nconst body = JSON.stringify({\n  status: failed ? 'failed' : 'succeeded',\n  error: failed ? `Step '${failed.name}' failed: ${failed.detail || ''}` : null,\n  output: { n8n_steps_run: state.records.length, halted: state.records.some((r) => r.status === 'halted') },\n});\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(body).digest('hex');\nconst res = await this.helpers.httpRequest({\n  method: 'POST', url: state.p.callback_url, body, json: false,\n  headers: { 'content-type': 'application/json', 'x-estateflow-signature': sig },\n});\nreturn [{ json: typeof res === 'string' ? JSON.parse(res) : res }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: schedule.daily": {
+      "main": [
+        [
+          {
+            "node": "Verify EstateFlow signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify EstateFlow signature": {
+      "main": [
+        [
+          {
+            "node": "Collect CRM statistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect CRM statistics": {
+      "main": [
+        [
+          {
+            "node": "Generate summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate summary": {
+      "main": [
+        [
+          {
+            "node": "Prepare & distribute report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare & distribute report": {
+      "main": [
+        [
+          {
+            "node": "Report completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "estateflow_key": "daily_report",
+    "trigger_event": "schedule.daily"
+  }
+}

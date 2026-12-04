@@ -1,0 +1,68 @@
+# EstateFlow AI — full stack.
+#   cp .env.example .env    # then edit secrets
+#   docker compose up --build
+# Optional n8n engine:  docker compose --profile n8n up --build
+name: estateflow
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: estateflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-estateflow}
+      POSTGRES_DB: estateflow
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U estateflow -d estateflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://estateflow:${POSTGRES_PASSWORD:-estateflow}@postgres:5432/estateflow
+      REDIS_URL: redis://redis:6379/0
+      API_BASE_URL: http://backend:8000          # n8n calls back here on the compose network
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 12
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    depends_on:
+      backend: { condition: service_healthy }
+    ports: ["3000:3000"]
+
+  n8n:
+    image: n8nio/n8n:latest
+    profiles: [n8n]
+    environment:
+      N8N_SHARED_SECRET: ${N8N_SHARED_SECRET:-}
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto      # Code nodes sign/verify HMAC with node:crypto
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"    # Code nodes read N8N_SHARED_SECRET via $env
+      GENERIC_TIMEZONE: Asia/Dubai
+    ports: ["5678:5678"]
+    volumes:
+      - n8ndata:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+
+volumes:
+  pgdata:
+  n8ndata:
