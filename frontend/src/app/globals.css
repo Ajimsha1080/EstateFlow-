@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+/* EstateFlow design tokens — neutral zinc surfaces, one indigo accent, near-black ink (shadcn/ui token naming). */
+:root {
+  --background: #fafafa;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --border: #e9e9ec;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-foreground: #ffffff;
+  --navy: #09090b;
+  --navy-2: #27272a;
+  --ring: #a5b4fc;
+
+  /* data-viz roles (validated reference palette) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --good: #0a7d32;
+  --critical: #c8312f;
+  --warning: #b86e00;
+
+  --shadow-card: 0 1px 2px rgba(9, 9, 11, 0.04), 0 1px 1px rgba(9, 9, 11, 0.02);
+  --shadow-pop: 0 16px 48px -12px rgba(9, 9, 11, 0.18), 0 4px 12px -4px rgba(9, 9, 11, 0.08);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-navy: var(--navy);
+  --color-navy-2: var(--navy-2);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+}
+
+/* Remap Tailwind's blue-tinted slate to true neutrals so every page shares one grey family. */
+@theme {
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f4f4f5;
+  --color-slate-200: #e4e4e7;
+  --color-slate-300: #d4d4d8;
+  --color-slate-400: #a1a1aa;
+  --color-slate-500: #71717a;
+  --color-slate-600: #52525b;
+  --color-slate-700: #3f3f46;
+  --color-slate-800: #27272a;
+  --color-slate-900: #18181b;
+  --color-slate-950: #09090b;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01", "ss03";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  border-color: var(--border);
+}
+
+::selection { background: #e0e7ff; color: #1e1b4b; }
+
+h1, h2, h3 { letter-spacing: -0.015em; }
+
+.scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 6px; }
+
+/* Subtle dotted texture for hero panels */
+.bg-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@keyframes ef-pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }
+.typing-dot { animation: ef-pulse 1.2s infinite; }
+.typing-dot:nth-child(2) { animation-delay: .2s; }
+.typing-dot:nth-child(3) { animation-delay: .4s; }
+
+@keyframes ef-fade-up { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+@keyframes ef-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes ef-pop { from { opacity: 0; transform: translateY(6px) scale(.985) } to { opacity: 1; transform: none } }
+@keyframes ef-slide-in { from { transform: translateX(16px); opacity: 0 } to { transform: none; opacity: 1 } }
+.animate-fade-up { animation: ef-fade-up .28s cubic-bezier(.2, .7, .2, 1) both; }
+.animate-fade { animation: ef-fade .18s ease-out both; }
+.animate-pop { animation: ef-pop .22s cubic-bezier(.2, .7, .2, 1) both; }
+.animate-slide-in { animation: ef-slide-in .24s cubic-bezier(.2, .7, .2, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up, .animate-fade, .animate-pop, .animate-slide-in { animation: none; }
+}
