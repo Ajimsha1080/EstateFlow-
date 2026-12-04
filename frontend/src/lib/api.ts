@@ -40,11 +40,6 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   const ct = res.headers.get("content-type") ?? "";
   const data = ct.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/login")) {
-      // Hard navigation on session expiry drops all in-memory customer data from the previous session.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/login";
-    }
     throw new ApiError(res.status, messageFrom(data, res.status), data);
   }
   return data as T;

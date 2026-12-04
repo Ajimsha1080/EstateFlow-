@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
-  BarChart3, Bot, Building2, CalendarDays, CheckCircle2, Circle, Compass, LayoutDashboard, LogOut, Megaphone,
+  BarChart3, Bot, Building2, CalendarDays, CheckCircle2, Circle, Compass, LayoutDashboard, Megaphone,
   ChevronRight, Menu, MessageCircle, Plug, Settings, Users, Workflow, X,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -108,28 +108,44 @@ function GuidedDemoPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
+const GUEST_ME: Me = {
+  user: {
+    id: 1,
+    email: "layla.haddad@estateflow.demo",
+    full_name: "Layla Haddad",
+    role: "admin",
+    is_active: true,
+  },
+  workspace: {
+    id: 1,
+    name: "EstateFlow Demo Realty",
+    slug: "estateflow-demo",
+    is_demo: true,
+    timezone: "Asia/Dubai",
+  },
+  ai: {
+    provider: "mock",
+    live: false,
+    embedding_model: "local-hash",
+  },
+};
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = React.useState<Me | null>(null);
   const [mobileNav, setMobileNav] = React.useState(false);
   const [demoOpen, setDemoOpen] = React.useState(false);
   const pathname = usePathname();
-  const router = useRouter();
 
   React.useEffect(() => {
-    api<Me>("/auth/me").then(setMe).catch(() => router.replace("/login"));
-  }, [router]);
+    api<Me>("/auth/me")
+      .catch(() => api<Me>("/auth/demo", { method: "POST" }))
+      .then(setMe)
+      .catch(() => setMe(GUEST_ME));
+  }, []);
 
   if (!me) {
     return <div className="flex h-screen items-center justify-center"><Spinner className="h-5 w-5" /></div>;
   }
-
-  const logout = async () => {
-    await api("/auth/logout", { method: "POST" }).catch(() => {});
-    // Full reload on sign-out so no customer data from this session stays in memory.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    // ?signin shows the account picker instead of re-opening the demo automatically.
-    window.location.href = "/login?signin";
-  };
 
   const initials = me.user.full_name.split(" ").map((p) => p[0]).slice(0, 2).join("");
   const current = NAV.find(({ href }) => pathname === href || pathname.startsWith(href + "/"));
@@ -174,9 +190,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="truncate text-[12.5px] font-medium text-zinc-900">{me.user.full_name}</p>
             <p className="text-[11px] capitalize text-zinc-500">{me.user.role}</p>
           </div>
-          <button onClick={logout} className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-200/60 hover:text-zinc-700" aria-label="Sign out" title="Sign out">
-            <LogOut className="h-4 w-4" />
-          </button>
         </div>
       </div>
     </nav>
